@@ -586,6 +586,8 @@ class BlockOverlay(
         val engine = try { LockEngine.ensure(service) } catch (_: Throwable) { null }
         if (engine == null) {
             showNative(pkg, label)
+            // showNative changed who owns the cover, and dismiss() above said nobody did. Tell the service.
+            onCoverChanged()
             return
         }
         LockActivity.target = pkg
@@ -724,7 +726,8 @@ class BlockOverlay(
     companion object {
         private var active: WeakReference<BlockOverlay>? = null
 
-        val isShowing: Boolean get() = active?.get()?.showing == true
+        /** The overlay quiz is on screen. The plain native cover does not count: it owns no Flutter view. */
+        val isShowing: Boolean get() = active?.get()?.let { it.showing && it.view != null } == true
 
         /** The quiz finished (answered, or "not now"): take the overlay down. */
         fun closeActive() {
