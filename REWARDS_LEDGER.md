@@ -9,3 +9,6 @@ Points for merged contributions. See [CONTRIBUTOR_REWARDS.md](CONTRIBUTOR_REWARD
 | 2026-12 | @SarthakPatil18 | [#9](https://github.com/MrSpideyNihal/lockfeed/pull/9) source code link in Settings (fixes #1) | 1 |
 | 2026-12 | @Rudra-RNC | [#7](https://github.com/MrSpideyNihal/lockfeed/pull/7) 20 tech questions (fixes #2) | 3 |
 | 2026-12 | @atul-upadhyay-7 | [#21](https://github.com/MrSpideyNihal/lockfeed/pull/21) contributors screen (fixes #10) | 5 |
+| 2026-12 | @atul-upadhyay-7 | [#22](https://github.com/MrSpideyNihal/lockfeed/pull/22) harden boot start against OS delay (refs #18) | 5 |
+| 2026-12 | @KrrishR05 | [#24](https://github.com/MrSpideyNihal/lockfeed/pull/24) refresh app picker on open (fixes #13) | 3 |
+| 2026-12 | @SarthakPatil18 | [#25](https://github.com/MrSpideyNihal/lockfeed/pull/25) exclude quiz overlay time from usage (fixes #19) | 5 |
