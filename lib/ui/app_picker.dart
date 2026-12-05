@@ -47,7 +47,7 @@ class _AppPickerListState extends State<AppPickerList> {
   @override
   void initState() {
     super.initState();
-    Native.installedApps().then((a) {
+    Native.installedApps(refresh: true).then((a) {
       if (mounted) setState(() => _apps = a);
     });
   }
