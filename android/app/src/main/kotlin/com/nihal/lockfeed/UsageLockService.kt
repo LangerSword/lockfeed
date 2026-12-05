@@ -43,7 +43,8 @@ class UsageLockService : Service() {
     private lateinit var island: IslandOverlay
     private lateinit var blocker: BlockOverlay
 
-    @Volatile private var lastQuery = 0L
+    /** The usage events each poll reads: wide enough for late ones, and each launch acted on once. */
+    private val window = UsageWindow()
     @Volatile private var front: String? = null
     private var gatePkg: String? = null
     private var gateAt = 0L
@@ -115,7 +116,7 @@ class UsageLockService : Service() {
                     // Phone put down for a while: an unlock shouldn't still be running when it's picked up again.
                     if (off > 0 && SystemClock.elapsedRealtime() - off >= RELOCK_AFTER_IDLE_MS) store.revokeAll()
                     // Look again from a little before now, so the app shown after unlocking is noticed.
-                    lastQuery = System.currentTimeMillis() - 1_000
+                    window.restart()
                 }
             }
         }
@@ -147,7 +148,7 @@ class UsageLockService : Service() {
             store.overlayGateVersion = version
         }
         refreshApps()
-        lastQuery = System.currentTimeMillis() - 10_000
+        window.restart()
         val f = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, RECEIVER_NOT_EXPORTED) else registerReceiver(screen, f)
         pollHandler.post(tick)
@@ -180,8 +181,7 @@ class UsageLockService : Service() {
 
     private fun newestApp(): Poll {
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(lastQuery - 1_500, now)
-        lastQuery = now
+        val events = usm.queryEvents(window.start(now), now)
         val e = UsageEvents.Event()
         var newest: String? = null
         var newestAt = 0L
@@ -196,7 +196,9 @@ class UsageLockService : Service() {
             events.getNextEvent(e)
             val resumed = e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
                 (Build.VERSION.SDK_INT >= 29 && e.eventType == UsageEvents.Event.ACTIVITY_RESUMED)
-            if (resumed && e.packageName !in ignored) {
+            // Only a resume newer than the newest one already acted on: the window is wide, so every poll
+            // re-reads the last few seconds, and a batch can come back out of order. See UsageWindow.
+            if (resumed && e.packageName !in ignored && window.isNews(e.timeStamp) && e.timeStamp >= newestAt) {
                 newest = e.packageName
                 newestAt = e.timeStamp
             }
@@ -217,6 +219,8 @@ class UsageLockService : Service() {
         val n = newest
         if (n != null && n in h && (pauses[n] ?: 0L) >= newestAt) newest = null
         else if (newest != null) homeLeft = false
+        // Whatever this poll decided, the next one re-reads the same events: they are not news again.
+        window.take(newestAt)
         return Poll(newest, newestAt, frontEvents, pauses, homeLeft)
     }
 
