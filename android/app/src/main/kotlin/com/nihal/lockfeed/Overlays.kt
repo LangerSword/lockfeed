@@ -582,7 +582,12 @@ class BlockOverlay(
     fun show(pkg: String, label: String) {
         if (root != null && this.pkg == pkg) return
         dismiss()
-        val engine = try { LockEngine.ensure(service) } catch (_: Throwable) { return }
+        // No engine, no overlay quiz. The plain cover needs neither, so the app is still locked (see below).
+        val engine = try { LockEngine.ensure(service) } catch (_: Throwable) { null }
+        if (engine == null) {
+            showNative(pkg, label)
+            return
+        }
         LockActivity.target = pkg
         // The quiz may already be on its way for this app; the Dart side ignores a repeat for the same app.
         LockEngine.notifyTarget(pkg, label)
@@ -617,6 +622,9 @@ class BlockOverlay(
             view = null
             firstFrame = false
             this.pkg = null
+            // Nothing was drawn: the app underneath is open, so cover it with the plain screen. If that fails
+            // too there is no third path, and the used time stays cut as it is now.
+            showNative(pkg, label)
             onCoverChanged()
         }
     }
