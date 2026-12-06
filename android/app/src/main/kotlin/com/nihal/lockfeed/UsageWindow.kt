@@ -14,17 +14,19 @@ package com.nihal.lockfeed
  *
  * Pauses need the same rule for a different reason. The recents peek reads "a launcher paused" as "the user came
  * back from Recents", so a pause the poll re-reads would look like the launcher leaving a second time and put
- * the old app in front while Recents is still on screen. [isNewsPause] and [takePause] keep that on first sight
- * only. Pure logic, so it can be unit tested.
+ * the old app in front while Recents is still on screen. [isNewsPause] and [takePause] keep that notification to
+ * the first sight of a pause, per package: one app stopping must not hide a launcher pause that arrives late
+ * behind it. Pure logic, so it can be unit tested.
  */
 class UsageWindow(
     /** How far back each poll reads: long enough to still catch an event the phone published late. */
     private val lateMs: Long = LATE_MS,
 ) {
-    // Written from the screen receiver (main thread) and read on the poll thread, so all three are volatile.
+    // lastQuery is written from the screen receiver (main thread), so it and the resume watermark are volatile.
     @Volatile private var lastQuery = 0L
     @Volatile private var taken = 0L
-    @Volatile private var takenPause = 0L
+    /** Per package, the newest pause already reported. Reached from the poll thread only. */
+    private val takenPause = HashMap<String, Long>()
 
     /**
      * Where this poll starts reading, for a poll at [now]. Remembers [now] as the last poll, so the next window
@@ -39,7 +41,7 @@ class UsageWindow(
         // not asking at all, which is what a clock change would otherwise buy.
         if (last != 0L && now < last - BACK_STEP_MS) {
             taken = now - lateMs
-            takenPause = now - lateMs
+            takenPause.clear()
             lastQuery = now
             return now - lateMs
         }
@@ -56,13 +58,21 @@ class UsageWindow(
         if (at > taken) taken = at
     }
 
-    /** A pause or stop at [at] is newer than the newest one already reported. */
-    fun isNewsPause(at: Long): Boolean = at > takenPause
+    /** This package's pause at [at] is newer than the one already reported, so it counts as a fresh one. */
+    fun isNewsPause(pkg: String, at: Long): Boolean = at > (takenPause[pkg] ?: 0L)
 
-    /** This poll reported a pause at [at]. */
-    fun takePause(at: Long) {
-        if (at > takenPause) takenPause = at
+    /** This poll reported a pause at [at] for [pkg]. */
+    fun takePause(pkg: String, at: Long) {
+        if (at > (takenPause[pkg] ?: 0L)) takenPause[pkg] = at
     }
+
+    /**
+     * The launcher came up and went away again inside the same batch: [newest] is a home package and the batch
+     * holds a pause or stop of it at or after [newestAt]. Then nothing new is in front, even when that pause was
+     * already reported by an earlier poll - the resume is what arrived late.
+     */
+    fun cameUpAndWentAgain(newest: String?, newestAt: Long, pauses: Map<String, Long>, homes: Set<String>): Boolean =
+        newest != null && newest in homes && (pauses[newest] ?: 0L) >= newestAt
 
     /** Read far back again: the screen just came back on and the app shown then must still be noticed. */
     fun restart() {

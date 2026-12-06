@@ -185,7 +185,6 @@ class UsageLockService : Service() {
         val e = UsageEvents.Event()
         var newest: String? = null
         var newestAt = 0L
-        var pausedAt = 0L
         val pauses = HashMap<String, Long>()
         var homeLeft = false
         val h = homes
@@ -207,12 +206,14 @@ class UsageLockService : Service() {
                     e.eventType == UsageEvents.Event.ACTIVITY_STOPPED)
             ) {
                 val p = e.packageName
-                // Same rule as resumes: the poll re-reads the last few seconds, and a launcher pause it has
-                // already reported must not read as the launcher going away again. See UsageWindow.
-                if (window.isNewsPause(e.timeStamp)) {
-                    if (e.timeStamp > (pauses[p] ?: 0L)) pauses[p] = e.timeStamp
-                    if (p in h) homeLeft = true
-                    if (e.timeStamp > pausedAt) pausedAt = e.timeStamp
+                // The map is always filled: a launcher that resumes after this pause has to be recognised as one
+                // that came up and went away inside the batch, even when the pause itself was read before.
+                if (e.timeStamp > (pauses[p] ?: 0L)) pauses[p] = e.timeStamp
+                // The recents peek reads "a launcher paused" as the user coming back, so a launcher pause is
+                // reported once and never again: a re-read must not look like a second exit. See UsageWindow.
+                if (p in h && window.isNewsPause(p, e.timeStamp)) {
+                    homeLeft = true
+                    window.takePause(p, e.timeStamp)
                 }
             }
             if (e.packageName == f && Build.VERSION.SDK_INT >= 29) {
@@ -223,11 +224,10 @@ class UsageLockService : Service() {
         // A launcher that came up and went away within this batch (a quick look at Recents): nothing new is in
         // front. A launcher that paused before another app resumed is just the normal hand-over.
         val n = newest
-        if (n != null && n in h && (pauses[n] ?: 0L) >= newestAt) newest = null
+        if (window.cameUpAndWentAgain(n, newestAt, pauses, h)) newest = null
         else if (newest != null) homeLeft = false
         // Whatever this poll decided, the next one re-reads the same events: they are not news again.
         window.take(newestAt)
-        window.takePause(pausedAt)
         return Poll(newest, newestAt, frontEvents, pauses, homeLeft)
     }
 

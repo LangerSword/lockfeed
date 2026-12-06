@@ -19,7 +19,10 @@ class UsageWindowTest {
      * The part of the service this test needs: a phone that publishes usage events when it gets round to it,
      * and a poll that reads whatever is inside the window, the way `newestApp()` does.
      */
-    private class Phone(private val lateMs: Long = UsageWindow.LATE_MS) {
+    private class Phone(
+        private val lateMs: Long = UsageWindow.LATE_MS,
+        private val homes: Set<String> = setOf(HOME),
+    ) {
         private val window = UsageWindow(lateMs)
         /** (app, when it happened). Added in the order the phone wrote it, which is not always timestamp order. */
         private val published = ArrayList<Pair<String, Long>>()
@@ -58,11 +61,13 @@ class UsageWindowTest {
             for ((pkg, at) in stops) stopped.add(pkg to (at - by))
         }
 
-        /** One poll at [now]: returns the newest app it acted on. */
+        /** One poll at [now]: returns the newest app it acted on, the way newestApp() decides it. */
         fun poll(now: Long): String? {
             val from = window.start(now)
             var newest: String? = null
             var newestAt = 0L
+            val pauses = HashMap<String, Long>()
+            homeLeft = false
             for ((pkg, at) in published) {
                 if (at < from) continue
                 if (window.isNews(at) && at >= newestAt) {
@@ -70,17 +75,18 @@ class UsageWindowTest {
                     newestAt = at
                 }
             }
-            window.take(newestAt)
-            var pausedAt = 0L
-            homeLeft = false
             for ((pkg, at) in stopped) {
                 if (at < from) continue
-                if (window.isNewsPause(at)) {
-                    if (pkg == HOME) homeLeft = true
-                    if (at > pausedAt) pausedAt = at
+                // Filled every time, so a launcher that resumes after its pause is still recognised as gone.
+                if (at > (pauses[pkg] ?: 0L)) pauses[pkg] = at
+                if (pkg in homes && window.isNewsPause(pkg, at)) {
+                    homeLeft = true
+                    window.takePause(pkg, at)
                 }
             }
-            window.takePause(pausedAt)
+            window.take(newestAt)
+            // A launcher that came up and went away again inside the batch is not what is in front.
+            if (window.cameUpAndWentAgain(newest, newestAt, pauses, homes)) newest = null
             // onPolled: a new app in front is the only thing that asks the quiz (onFront -> gate).
             if (newest != null && newest != front) {
                 front = newest
@@ -203,6 +209,20 @@ class UsageWindowTest {
         assertFalse(phone.homeLeft)
         phone.poll(12_500)
         assertFalse(phone.homeLeft)
+    }
+
+    @Test fun aDelayedLauncherResumeIsStillSuppressedByItsPause() {
+        val phone = Phone()
+        phone.front = yt
+        // The launcher paused at 11_000 and that is published first; its resume at 10_000 is published late.
+        phone.pause(HOME, 11_000)
+        assertNull(phone.poll(11_200))
+        assertTrue(phone.homeLeft)
+        phone.event(HOME, 10_000)
+        // The resume is news now, but the pause that came after it is still in the batch: the launcher came up
+        // and went away again, so YouTube is what is in front, not the launcher.
+        assertNull(phone.poll(11_600))
+        assertEquals(yt, phone.front)
     }
 
     @Test fun aBackwardClockChangeDoesNotSilenceTheLock() {
