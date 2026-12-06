@@ -185,6 +185,7 @@ class UsageLockService : Service() {
         val e = UsageEvents.Event()
         var newest: String? = null
         var newestAt = 0L
+        var pausedAt = 0L
         val pauses = HashMap<String, Long>()
         var homeLeft = false
         val h = homes
@@ -206,8 +207,13 @@ class UsageLockService : Service() {
                     e.eventType == UsageEvents.Event.ACTIVITY_STOPPED)
             ) {
                 val p = e.packageName
-                if (e.timeStamp > (pauses[p] ?: 0L)) pauses[p] = e.timeStamp
-                if (p in h) homeLeft = true
+                // Same rule as resumes: the poll re-reads the last few seconds, and a launcher pause it has
+                // already reported must not read as the launcher going away again. See UsageWindow.
+                if (window.isNewsPause(e.timeStamp)) {
+                    if (e.timeStamp > (pauses[p] ?: 0L)) pauses[p] = e.timeStamp
+                    if (p in h) homeLeft = true
+                    if (e.timeStamp > pausedAt) pausedAt = e.timeStamp
+                }
             }
             if (e.packageName == f && Build.VERSION.SDK_INT >= 29) {
                 val stopped = e.eventType == UsageEvents.Event.ACTIVITY_STOPPED
@@ -221,6 +227,7 @@ class UsageLockService : Service() {
         else if (newest != null) homeLeft = false
         // Whatever this poll decided, the next one re-reads the same events: they are not news again.
         window.take(newestAt)
+        window.takePause(pausedAt)
         return Poll(newest, newestAt, frontEvents, pauses, homeLeft)
     }
 

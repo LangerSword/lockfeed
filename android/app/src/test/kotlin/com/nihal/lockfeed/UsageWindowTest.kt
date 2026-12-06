@@ -1,10 +1,17 @@
 package com.nihal.lockfeed
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsageWindowTest {
+    private companion object {
+        /** The launcher's package, as the service spells it. */
+        const val HOME = "com.google.android.apps.nexuslauncher"
+    }
+
     private val yt = "com.google.android.youtube"
     private val wa = "com.whatsapp"
 
@@ -16,13 +23,21 @@ class UsageWindowTest {
         private val window = UsageWindow(lateMs)
         /** (app, when it happened). Added in the order the phone wrote it, which is not always timestamp order. */
         private val published = ArrayList<Pair<String, Long>>()
+        /** (app, when it paused or stopped). */
+        private val stopped = ArrayList<Pair<String, Long>>()
 
         var front: String? = null
         /** The apps the lock asked a question for, in order. */
         val gated = ArrayList<String>()
+        /** A launcher paused or stopped in the poll just run: the recents peek reads that as coming back. */
+        var homeLeft = false
 
         fun event(pkg: String, at: Long) {
             published.add(pkg to at)
+        }
+
+        fun pause(pkg: String, at: Long) {
+            stopped.add(pkg to at)
         }
 
         fun screenOff() {
@@ -31,6 +46,16 @@ class UsageWindowTest {
 
         fun screenOn() {
             window.restart()
+        }
+
+        /** Android re-stamps the stored events onto the new clock after a time change. */
+        fun clockMovedBack(by: Long) {
+            val events = published.toList()
+            published.clear()
+            for ((pkg, at) in events) published.add(pkg to (at - by))
+            val stops = stopped.toList()
+            stopped.clear()
+            for ((pkg, at) in stops) stopped.add(pkg to (at - by))
         }
 
         /** One poll at [now]: returns the newest app it acted on. */
@@ -46,6 +71,16 @@ class UsageWindowTest {
                 }
             }
             window.take(newestAt)
+            var pausedAt = 0L
+            homeLeft = false
+            for ((pkg, at) in stopped) {
+                if (at < from) continue
+                if (window.isNewsPause(at)) {
+                    if (pkg == HOME) homeLeft = true
+                    if (at > pausedAt) pausedAt = at
+                }
+            }
+            window.takePause(pausedAt)
             // onPolled: a new app in front is the only thing that asks the quiz (onFront -> gate).
             if (newest != null && newest != front) {
                 front = newest
@@ -153,5 +188,34 @@ class UsageWindowTest {
         // Unlocking puts YouTube back in front, logged while the screen was coming on.
         phone.event(yt, 6_000)
         assertEquals(yt, phone.poll(6_400))
+    }
+
+    @Test fun aPauseAlreadyReportedIsNotALauncherExitAgain() {
+        val phone = Phone()
+        phone.front = yt
+        // The launcher paused when the user opened YouTube, long before Recents came up.
+        phone.pause(HOME, 2_000)
+        phone.poll(3_000)
+        assertTrue(phone.homeLeft)
+        // The wide window still holds that pause. Reporting it as the launcher leaving again would put YouTube
+        // back in front while Recents is the screen the user is looking at.
+        phone.poll(9_000)
+        assertFalse(phone.homeLeft)
+        phone.poll(12_500)
+        assertFalse(phone.homeLeft)
+    }
+
+    @Test fun aBackwardClockChangeDoesNotSilenceTheLock() {
+        val phone = Phone()
+        phone.front = yt
+        phone.event(wa, 100_000)
+        assertEquals(wa, phone.poll(100_100))
+        // The clock is corrected ten minutes back and the stored events are re-stamped. New resumes now carry
+        // stamps below the watermark; without moving it, every one of them would look older than what was
+        // already acted on and the lock would ask nothing until the clock caught up.
+        assertNull(phone.poll(100_500))
+        phone.clockMovedBack(10_000)
+        phone.event(yt, 90_100)
+        assertEquals(yt, phone.poll(90_500))
     }
 }
