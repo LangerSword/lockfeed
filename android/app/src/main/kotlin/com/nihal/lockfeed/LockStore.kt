@@ -8,10 +8,7 @@ import java.util.Calendar
  * Native source of truth for everything the lock service needs to decide
  * whether an app should be locked. Read on every window change, so keep it cheap.
  */
-class LockStore private constructor(context: Context) {
-
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("lockfeed_native", Context.MODE_PRIVATE)
+class LockStore internal constructor(private val prefs: SharedPreferences) {
 
     @Volatile private var lockedCache: Set<String>? = null
 
@@ -179,27 +176,28 @@ class LockStore private constructor(context: Context) {
         return inWindow(m, scheduleStart, scheduleEnd)
     }
 
-    /** True when [pkg] should currently be guarded by a quiz. */
+    /** True when [pkg] should currently be guarded by a quiz. The rules live in [NeedsQuiz]. */
     fun needsQuiz(pkg: String, essentials: Set<String> = emptySet()): Boolean {
         val now = System.currentTimeMillis()
-        val sessionOk = pkg == sessionPkg && (sessionUntil == 0L || now < sessionUntil)
-        // Ultra lock: Settings and uninstall screens could end it, so they stay closed until it's over.
-        if (inUltraLock && pkg in PIN_GUARDED) return true
-        // Parent PIN: these screens could turn LockFeed off. Always asked, even outside the schedule.
-        if (pinGuard && pkg in PIN_GUARDED) return !sessionOk
-        // Detox can't be paused or scheduled around; the gate decides what to show.
-        if (inDetox) {
-            if (sessionOk) return false
-            if (pkg in lockedApps) return true
-            return detoxAll && pkg !in essentials
-        }
-        if (pkg !in lockedApps) return false
-        if (!enabled) return false
-        // Daily limit used up: locked for the rest of the day (the gate offers the parent PIN or a hard challenge).
-        if (limitReached(pkg)) return true
-        if (!isWithinSchedule()) return false
-        if (sessionOk) return false
-        return now >= unlockedUntil(pkg)
+        val detoxFlags = NeedsQuiz.readUltraLockThenDetox({ inUltraLock }, { inDetox })
+        return NeedsQuiz.decide(
+            NeedsQuiz.Input(
+                pkg = pkg,
+                nowMs = now,
+                essentials = essentials,
+                lockedApps = lockedApps,
+                enabled = enabled,
+                inDetox = detoxFlags.inDetox,
+                inUltraLock = detoxFlags.inUltraLock,
+                detoxAll = detoxAll,
+                pinGuard = pinGuard,
+                sessionPkg = sessionPkg,
+                sessionUntilMs = sessionUntil,
+                limitReached = { limitReached(pkg) },
+                withinSchedule = { isWithinSchedule() },
+                unlockedUntil = { unlockedUntil(pkg) },
+            ),
+        )
     }
 
     // ── Daily time limits per app (Pro) ──
@@ -517,6 +515,10 @@ class LockStore private constructor(context: Context) {
         @Volatile private var instance: LockStore? = null
 
         fun get(context: Context): LockStore =
-            instance ?: synchronized(this) { instance ?: LockStore(context).also { instance = it } }
+            instance ?: synchronized(this) {
+                instance ?: LockStore(
+                    context.applicationContext.getSharedPreferences("lockfeed_native", Context.MODE_PRIVATE),
+                ).also { instance = it }
+            }
     }
 }
