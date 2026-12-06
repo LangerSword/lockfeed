@@ -73,6 +73,15 @@ class LockLogicTest {
         assertFalse(d.update(null, yt, self, emptyList(), now = 15_000))
     }
 
+    @Test fun aLateResumeAndItsOwnStopAreNotHistory() {
+        val d = LeaveDetector(1_200)
+        // B comes to the front late: its resume at 10_000 and its own stop at 11_000 land in the batch that
+        // brings it in, and the poll only sees that on the next one. The stop is after B's resume, so it is
+        // B's own, not history from before the visit.
+        assertFalse(d.update(null, "com.whatsapp", self, emptyList(), now = 13_000))
+        assertTrue(d.update(null, yt, self, listOf(r("Main", 10_000), s("Main", 11_000)), now = 13_400, since = 10_000))
+    }
+
     private val home = "com.google.android.apps.nexuslauncher"
     private val homes = setOf(home)
 

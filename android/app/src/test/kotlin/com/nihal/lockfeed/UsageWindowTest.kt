@@ -196,6 +196,18 @@ class UsageWindowTest {
         assertEquals(yt, phone.poll(6_400))
     }
 
+    @Test fun aResultFromBeforeAClockStepCannotRaiseTheWatermark() {
+        val w = UsageWindow(10_000)
+        assertEquals(-9_000L, w.start(1_000))
+        val oldGen = w.gen
+        // The clock steps back ten seconds and the window begins again on the new one.
+        assertEquals(-20_000L, w.start(-10_000))
+        // A poll result from before the step arrives late. Acting on it would drag the watermark onto the old
+        // clock, and every resume on the new one would then look older than what was already used.
+        w.take(50_000, oldGen)
+        assertTrue(w.isNews(-9_000))
+    }
+
     @Test fun aPauseAlreadyReportedIsNotALauncherExitAgain() {
         val phone = Phone()
         phone.front = yt

@@ -25,6 +25,16 @@ class UsageWindow(
     // lastQuery is written from the screen receiver (main thread), so it and the resume watermark are volatile.
     @Volatile private var lastQuery = 0L
     @Volatile private var taken = 0L
+    /** Bumped when the window begins again on a new clock, so a result from the old one cannot move [taken]. */
+    @Volatile private var generation = 0
+    /** True when the last [start] found the clock behind where it was and began again. */
+    @Volatile private var rebased = false
+
+    /** The current generation, for a poll result that has to say which one it came from. */
+    val gen: Int get() = generation
+
+    /** True when the last [start] saw a clock step back. */
+    val beganAgain: Boolean get() = rebased
     /** Per package, the newest pause already reported. Reached from the poll thread only. */
     private val takenPause = HashMap<String, Long>()
 
@@ -42,9 +52,12 @@ class UsageWindow(
         if (last != 0L && now < last - BACK_STEP_MS) {
             taken = now - lateMs
             takenPause.clear()
+            generation++
+            rebased = true
             lastQuery = now
             return now - lateMs
         }
+        rebased = false
         val from = if (last == 0L) now - lateMs else last - lateMs
         lastQuery = now
         return from
@@ -53,8 +66,12 @@ class UsageWindow(
     /** A resume at [at] is newer than everything already acted on, so this poll should act on it. */
     fun isNews(at: Long): Boolean = at > taken
 
-    /** This poll acted on a resume at [at]. */
-    fun take(at: Long) {
+    /**
+     * This poll acted on a resume at [at], if [gen] is still the current generation. A result queued for the
+     * main thread before a clock step must not move the watermark back onto the old clock once it runs.
+     */
+    fun take(at: Long, gen: Int = generation) {
+        if (gen != generation) return
         if (at > taken) taken = at
     }
 

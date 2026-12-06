@@ -20,24 +20,31 @@ class LeaveDetector(private val graceMs: Long = 1_200L, private val historyMs: L
 
     private var app: String? = null
     /** Screen events before this time belong to whatever was in front before [app]; ignored. */
-    private var since = Long.MIN_VALUE
+    private var visitFrom = Long.MIN_VALUE
+
     private val resumedAt = HashMap<String, Long>()
     private val stoppedAt = HashMap<String, Long>()
 
     /**
      * One poll. [newest] is the newest other app that came to the front (null = none), [front] the app we think
-     * is in front, [events] that app's screen events from this poll. Returns true once, when it counts as left.
+     * is in front, [events] that app's screen events from this poll, [since] the event time of the resume that
+     * brought [front] in (0 when it arrived without one). Returns true once, when it counts as left.
      */
-    fun update(newest: String?, front: String?, self: String, events: List<Event>, now: Long): Boolean {
+    fun update(
+        newest: String?, front: String?, self: String, events: List<Event>, now: Long, since: Long = 0L,
+    ): Boolean {
         if (front != app) {
             app = front
             resumedAt.clear()
             stoppedAt.clear()
-            since = now - historyMs
+            // The resume that brought this app in is where its screens start: a stop after it is its own, and
+            // a stop before it belongs to whatever was here before. Without a resume to go by, keep the overlap
+            // the poll used to read and drop anything older.
+            visitFrom = if (since > 0) since else now - historyMs
         }
         if (front == null || front == self) return false
         for (e in events) {
-            if (e.at < since) continue
+            if (e.at < visitFrom) continue
             val map = if (e.resumed) resumedAt else stoppedAt
             if (e.at > (map[e.screen] ?: Long.MIN_VALUE)) map[e.screen] = e.at
         }
@@ -51,5 +58,13 @@ class LeaveDetector(private val graceMs: Long = 1_200L, private val historyMs: L
         resumedAt.clear()
         stoppedAt.clear()
         return true
+    }
+
+    /** Forget the visit in progress: the clock moved, so its timestamps no longer line up with the events. */
+    fun reset() {
+        app = null
+        resumedAt.clear()
+        stoppedAt.clear()
+        visitFrom = Long.MIN_VALUE
     }
 }
