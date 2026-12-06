@@ -61,6 +61,18 @@ class LockLogicTest {
         assertFalse(d.update(null, null, self, emptyList(), now = 9_000))
     }
 
+    @Test fun aStopFromBeforeTheAppCameToTheFrontDoesNotEndTheVisit() {
+        val d = LeaveDetector(1_200)
+        // The app has been in front for a while on one of its screens.
+        assertFalse(d.update(null, yt, self, listOf(r("Watch", 1_000)), now = 1_000))
+        // Recents, then straight back. The wide window still holds a stop from another screen of the app that
+        // happened before the return, and that screen's resume is outside the window: without the cut-off this
+        // looks like the app left, and the visit ends while it is still open.
+        assertFalse(d.update(null, null, self, emptyList(), now = 12_000))
+        assertFalse(d.update(null, yt, self, listOf(s("Browse", 6_000)), now = 12_100))
+        assertFalse(d.update(null, yt, self, emptyList(), now = 15_000))
+    }
+
     private val home = "com.google.android.apps.nexuslauncher"
     private val homes = setOf(home)
 

@@ -85,7 +85,12 @@ class UsageLockService : Service() {
                 val res = try { newestApp() } catch (e: Exception) { lockError("Reading usage events", e); null }
                 handler.post {
                     try {
-                        if (res != null) onPolled(res)
+                        if (res != null) {
+                            onPolled(res)
+                            // Only once the main thread has applied it: if that threw, the event has to come
+                            // back on the next poll instead of being spent on a poll that changed nothing.
+                            window.take(res.newestAt)
+                        }
                     } catch (e: Exception) {
                         lockError("Acting on the poll", e)
                     }
@@ -226,8 +231,7 @@ class UsageLockService : Service() {
         val n = newest
         if (window.cameUpAndWentAgain(n, newestAt, pauses, h)) newest = null
         else if (newest != null) homeLeft = false
-        // Whatever this poll decided, the next one re-reads the same events: they are not news again.
-        window.take(newestAt)
+        // The resume watermark moves on the main thread, once the poll has been applied. See tick.
         return Poll(newest, newestAt, frontEvents, pauses, homeLeft)
     }
 
