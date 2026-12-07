@@ -14,3 +14,6 @@ Points for merged contributions. See [CONTRIBUTOR_REWARDS.md](CONTRIBUTOR_REWARD
 | 2026-12 | @SarthakPatil18 | [#25](https://github.com/MrSpideyNihal/lockfeed/pull/25) exclude quiz overlay time from usage (fixes #19) | 5 |
 | 2026-12 | @LangerSword | [#27](https://github.com/MrSpideyNihal/lockfeed/pull/27) plain cover when the overlay quiz fails (fixes #16) | 5 |
 | 2026-12 | @SarthakPatil18 | [#28](https://github.com/MrSpideyNihal/lockfeed/pull/28) testable needsQuiz decision (fixes #20) | 5 |
+| 2026-12 | @Paras-ydv | [#30](https://github.com/MrSpideyNihal/lockfeed/pull/30) honest wording when the lock is found off (fixes #14) | 2 |
+| 2026-12 | @Paras-ydv | [#31](https://github.com/MrSpideyNihal/lockfeed/pull/31) uninstalled apps no longer use free slots (fixes #12) | 3 |
+| 2026-12 | @Paras-ydv | [#32](https://github.com/MrSpideyNihal/lockfeed/pull/32) log lock errors with a throttle (fixes #11) | 3 |
