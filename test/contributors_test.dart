@@ -175,8 +175,11 @@ void main() {
     }
 
     expect(find.byType(ContributorsScreen), findsOneWidget);
-    expect(find.text('Atul Upadhyay (@atul-upadhyay-7)'), findsOneWidget);
-    expect(find.text('@Rudra-RNC'), findsOneWidget);
-    expect(find.text('Sarthak Patil (@SarthakPatil18)'), findsOneWidget);
+    // The list grows with every contributor, so scroll to each row instead of assuming it fits on screen.
+    final list = find.descendant(of: find.byType(ContributorsScreen), matching: find.byType(Scrollable));
+    for (final label in ['Atul Upadhyay (@atul-upadhyay-7)', '@Rudra-RNC', 'Sarthak Patil (@SarthakPatil18)']) {
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: list.first);
+      expect(find.text(label), findsOneWidget);
+    }
   });
 }
